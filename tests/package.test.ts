@@ -1,0 +1,54 @@
+import { expect, it } from "vitest";
+import { z } from "zod";
+import type { WorkflowDefinition } from "../src/sdkTypes";
+
+it("loads the consolidated headless Hunyuan workflows", () => {
+  const plugin = require("../plugin.json");
+  const definitions = require("../" + plugin.entrypoint).createWorkflows({ schema: { z }, extension: { browser: {} }, files: {} });
+  const registrations: { definition: WorkflowDefinition }[] = definitions.map((definition: WorkflowDefinition) => ({ definition }));
+  expect(definitions.map((workflow: WorkflowDefinition) => workflow.manifest.id)).toEqual(plugin.workflows);
+  expect(plugin.version).toBe(require("../package.json").version);
+  expect(plugin).toMatchObject({
+    id: "navoke.hunyuan",
+    pluginApiVersion: "1"
+  });
+  expect(registrations.map((registration) => registration.definition.manifest.id)).toEqual([
+    "navoke.hunyuan.global.image-to-model", "navoke.hunyuan.global.inspect"
+  ]);
+  const workflow = registrations
+    .find((registration) => registration.definition.manifest.id === "navoke.hunyuan.global.image-to-model")!.definition;
+  expect(workflow.manifest).toMatchObject({
+    version: "0.5.1",
+    targetUrl: "https://hy3d.tencent.ai/studio/creation/prop/geo",
+    title: "Hunyuan Global Studio Image to 3D Model",
+    requiresBrowser: true,
+    outputKinds: ["model", "json"],
+    concurrency: 3
+  });
+  expect(workflow.manifest.version).toBe("0.5.1");
+  expect(workflow.manifest.inputFields.map((field) => field.name)).toEqual(["frontImage", "backImage", "leftImage", "rightImage", "topImage", "topology", "profileName", "headless"]);
+  expect(plugin.capabilities).toContain("browser");
+  const registry = new Map();
+  for (const registration of registrations) {
+    const { id, aliases = [] } = registration.definition.manifest;
+    for (const key of [id, ...aliases]) registry.set(key, registration);
+  }
+  expect(registry.get("notmonsters.hunyuan-studio.image-to-model")).toBe(registry.get("navoke.hunyuan.global.image-to-model"));
+  expect(registry.get("notmonsters.hunyuan-studio.inspect")).toBe(registry.get("navoke.hunyuan.global.inspect"));
+  expect(registry.get("notmonsters.hunyuan-studio.image-to-model")!.definition.inputSchema.safeParse({
+    frontImage: "C:\\tmp\\front.png", backImage: "C:\\tmp\\back.png", topology: "Original"
+  }).success).toBe(false);
+  expect(workflow.inputSchema.safeParse({ frontImage: "C:\\tmp\\front.png" }).success).toBe(false);
+  const parsed = workflow.inputSchema.safeParse({
+    frontImage: "C:\\tmp\\front.png",
+    backImage: "C:\\tmp\\back.png"
+  });
+  expect(parsed.success).toBe(true);
+  if (!parsed.success) throw new Error("Expected Hunyuan input defaults to parse.");
+  expect(parsed.data).toMatchObject({
+    topology: "Quads"
+  });
+  expect(parsed.data).not.toHaveProperty("retopologyType");
+  expect(parsed.data).not.toHaveProperty("generateTexture");
+  expect(parsed.data).not.toHaveProperty("autoRig");
+});
