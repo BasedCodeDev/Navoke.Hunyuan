@@ -1,10 +1,12 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "playwright";
 import type { ManagedPage, WorkflowContext, WorkflowDefinition, WorkflowField, WorkflowSdk } from "./sdkTypes";
-import { abortableDelay, currentModelText, isModelReady, isModelRunning, manualActionReason, modelFailure, modelMetadata, referenceUrls, referenceViews, requireCompletedPhases } from "./studioHelpers";
+import { assertStudio, abortableDelay, currentModelText, isModelReady, isModelRunning, manualActionReason, modelFailure, modelMetadata, referenceUrls, referenceViews, requireCompletedPhases } from "./studioHelpers";
 import { createInspectionWorkflow } from "./inspection";
 
+const MAX_MODEL_BYTES = 512 * 1024 * 1024;
 export const HUNYUAN_GLOBAL_WORKFLOW_ID = "navoke.hunyuan.global.image-to-model";
 export const HUNYUAN_GLOBAL_TARGET_URL = "https://hy3d.tencent.ai/studio/creation/prop/geo";
 export const STUDIO_SELECTORS = {
@@ -36,7 +38,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
     frontImage: z.string().trim().min(1), backImage: z.string().trim().min(1),
     leftImage: z.string().trim().min(1).optional(), rightImage: z.string().trim().min(1).optional(), topImage: z.string().trim().min(1).optional(),
     topology: z.enum(["Quads", "Triangles"], { errorMap: () => ({ message: "Retopology is required. Select Quads or Triangles; Original is no longer supported." }) }).default("Quads"),
-    // Explicit CLI recovery only. Never infer a resume from the last open asset.
+    // Explicit CLI recovery only. The project evidence must match before opening Studio.
     completedGeometry: z.object({
       runId: z.string().uuid(), thumbnail: z.string().regex(/^[0-9]+_[a-f0-9]+\.png$/),
       phase: z.literal("geometry"), submission: z.literal("complete"),
@@ -50,9 +52,9 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
     manifest: {
       id: HUNYUAN_GLOBAL_WORKFLOW_ID, title: "Hunyuan Global Studio Image to 3D Model",
       aliases: ["notmonsters.hunyuan-studio.image-to-model"],
-      description: "Generate a textured GLB from front, rear and optional left, right and top references in a dedicated browser profile.",
-      category: "hunyuan", version: "0.5.3", concurrency: 3, requiresBrowser: true,
-      targetUrl: HUNYUAN_GLOBAL_TARGET_URL, outputKinds: ["model", "json"], uiCapabilities: ["browser.profile"],
+      description: "Generate a textured GLB from front, rear and optional left, right and top references in Navoke or a separate browser.",
+      category: "hunyuan", version: "0.5.4", concurrency: 3, requiresBrowser: true,
+      targetUrl: HUNYUAN_GLOBAL_TARGET_URL, outputKinds: ["model", "json"], uiCapabilities: ["browser.profile", "browser.integrated"],
       inputFields: [
         ...["front", "back", "left", "right", "top"].map((view): WorkflowField => ({
           name: `${view}Image`, label: `${view[0].toUpperCase()}${view.slice(1)} reference${["front", "back"].includes(view) ? "" : " (optional)"}`,
@@ -67,9 +69,21 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
     inputSchema, outputSchema,
     async run(input, ctx) {
       input = inputSchema.parse(input);
-      if (!sdk.browser?.acquireManagedPage || !sdk.lab) throw new Error("Update and restart Navoke before running Hunyuan 0.5.3; the managed browser SDK is required.");
+      if (!sdk.browser?.acquireManagedPage || !sdk.lab) throw new Error("Update and restart Navoke before running Hunyuan 0.5.4; the managed browser SDK is required.");
       const views = referenceViews(input);
       for (const view of views) if (!fs.statSync(view.file).isFile()) throw new Error(`Reference is not a file: ${view.file}`);
+      const integrated = input.profileName === "navoke-integrated";
+      if (integrated && !sdk.browser.supportsIntegratedTabs) throw new Error("Update Navoke before using integrated tabs.");
+      const sourceId = input.completedGeometry?.runId ?? ctx.runId;
+      const recoveryDir = path.join(ctx.paths.projectDir, ".navoke", "hunyuan-recovery");
+      const recoveryFile = path.join(recoveryDir, sourceId + ".json");
+      const hashes = views.map(view => [view.slot, createHash("sha256").update(fs.readFileSync(view.file)).digest("hex")]);
+      const evidence = (value: Pick<PipelineCheckpoint, "modelText" | "referenceUrls">) =>
+        createHash("sha256").update(JSON.stringify([sourceId, input.profileName, hashes, value.modelText, value.referenceUrls])).digest("hex");
+      if (input.completedGeometry && (!fs.existsSync(recoveryFile) || fs.existsSync(recoveryFile + ".used") ||
+          fs.readFileSync(recoveryFile, "utf8") !== evidence(input.completedGeometry))) {
+        throw new Error("No matching unused geometry checkpoint. Reconcile the asset in Studio before proceeding.");
+      }
       const lab = sdk.lab.forProject(ctx.paths.projectDir);
       const artifactIds: string[] = [];
       let browser: ManagedPage | undefined;
@@ -90,7 +104,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
         const start = Date.now();
         try {
           await page.bringToFront();
-          await ctx.waitForManualAction(message, { sessionId: browser?.id, profileName: input.profileName, url: page.url(), checkpoint });
+          await ctx.waitForManualAction(message, { sessionId: browser?.id, profileName: input.profileName, url: page.url().split(/[?#]/)[0], checkpoint });
           ctx.signal.throwIfAborted();
         } finally { pausedMs += Date.now() - start; manualPaused = false; }
       }
@@ -115,7 +129,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
           }
           const body = await browser!.execute(page => page.locator("body").innerText());
           const reason = manualActionReason(body, browser!.page.url());
-          if (!reason) return body;
+          if (!reason) { assertStudio(browser!.page.url()); return body; }
           const start = Date.now();
           const beforePaused = pausedMs;
           await browser!.recoverVisible(async page => {
@@ -127,23 +141,23 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
           pausedMs = beforePaused + Math.max(0, Date.now() - start);
         }
       }
-      let screenshotsAvailable = true;
+      let diagnosticsEnabled = true;
       async function capture(label: string): Promise<void> {
-        if (!screenshotsAvailable) {
-          await saveJson(`state-${label}.json`, { checkpoint, text: currentModelText(await text()) });
-          return;
-        }
+        if (!diagnosticsEnabled) return;
+        await text();
         try {
-          const file = path.join(ctx.artifactDir, `${label}.png`);
-          await browser!.execute(page => page.screenshot({ path: file, fullPage: true, timeout: 8000 }));
-          artifactIds.push((await ctx.addArtifact({ kind: "screenshot", name: path.basename(file), path: file, mimeType: "image/png" })).id);
-          await saveJson(`lab-${label}.json`, await browser!.execute(() => lab.inspect(browser!.id)));
-        } catch (error) {
+          // Lab already captures and masks a screenshot. Never duplicate it in JSON.
+          const { screenshotBase64, ...report } = await browser!.execute(() => lab.inspect(browser!.id)) as { screenshotBase64?: string };
+          await saveJson("lab-" + label + ".json", report);
+          if (screenshotBase64) {
+            const file = path.join(ctx.artifactDir, label + ".png");
+            fs.writeFileSync(file, Buffer.from(screenshotBase64, "base64"));
+            artifactIds.push((await ctx.addArtifact({ kind: "screenshot", name: path.basename(file), path: file, mimeType: "image/png" })).id);
+          }
+        } catch {
           ctx.signal.throwIfAborted();
-          if (!/page\.screenshot: Timeout/i.test(String(error)) || browser!.page.isClosed()) throw error;
-          screenshotsAvailable = false;
-          await ctx.event("browser.screenshot_timeout", "Continuing with text diagnostics after screenshot timeout", { label });
-          await saveJson(`state-${label}.json`, { checkpoint, text: currentModelText(await text()) });
+          diagnosticsEnabled = false;
+          await ctx.event("browser.diagnostics_unavailable", "Optional capture failed. Continuing with checkpoints only.");
         }
       }
       async function waitFor(check: () => Promise<boolean>, label: string, timeoutMs = 180_000): Promise<void> {
@@ -167,7 +181,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
       const images = () => browser!.execute(page => page.locator("img").evaluateAll(elements => elements.map(image => ({ src: (image as HTMLImageElement).currentSrc || (image as HTMLImageElement).src }))));
       async function click(selector: string): Promise<void> {
         await text();
-        await browser!.execute(page => page.locator(selector).filter({ visible: true }).click());
+        await browser!.execute(page => { assertStudio(page.url()); return page.locator(selector).filter({ visible: true }).click(); });
         lab.recordAction(browser!.id, `Clicked ${selector}`, { kind: "click", selector });
       }
       async function uploadViews(): Promise<void> {
@@ -186,7 +200,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
             return true;
           }, `show ${view.label} upload slot`, 30_000);
           await text();
-          await browser!.execute(page => page.locator(`${selector} input[type=file]`).setInputFiles(view.file));
+          await browser!.execute(page => { assertStudio(page.url()); return page.locator(selector + " input[type=file]").setInputFiles(view.file); });
           lab.recordAction(browser!.id, `Attached ${view.label}`, { kind: "attach-file", selector, filePaths: [view.file] });
           await waitFor(async () => {
             await text();
@@ -202,11 +216,11 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
         await ctx.step(label, progress);
         await capture(`before-${progress}`);
         await text();
-        checkpoint.url = browser!.page.url();
+        checkpoint.url = browser!.page.url().split(/[?#]/)[0];
         checkpoint.submission = "submitting";
         await persist();
         // Do not retry this click: the server may have accepted it even if the browser disconnects.
-        await browser!.execute(page => page.locator(STUDIO_SELECTORS.generate).filter({ visible: true }).click());
+        await browser!.execute(page => { assertStudio(page.url()); return page.locator(STUDIO_SELECTORS.generate).filter({ visible: true }).click(); });
         lab.recordAction(browser!.id, "Submitted generation", { phase });
         checkpoint.submission = "submitted";
         await persist();
@@ -228,8 +242,9 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
         await capture(`complete-${progress}`);
       }
       try {
-        await ctx.step("Opening Hunyuan browser profile", 1, { profileName: input.profileName, headless: input.headless });
+        await ctx.step("Opening Hunyuan Studio", 1, { profileName: input.profileName, headless: input.headless });
         browser = await sdk.browser.acquireManagedPage({
+          backend: integrated ? "integrated" : "playwright", exclusiveIntegrated: true, maxDownloadBytes: MAX_MODEL_BYTES,
           paths: ctx.paths, workflowId: "navoke.hunyuan", profileName: input.profileName, headless: input.headless,
           url: HUNYUAN_GLOBAL_TARGET_URL, signal: ctx.signal, artifactDir: ctx.artifactDir, runId: ctx.runId,
           isPaused: () => manualPaused || boundaryPaused, hasWork: () => startedWork,
@@ -255,6 +270,13 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
             return isModelReady(body) && actual?.[1] === expected[1] && actual[2] === expected[2] &&
               /Running Nodes\s+Geometry Generation\s+Download/.test(currentModelText(body));
           }, "verify saved geometry before retopology", 30000);
+          await manual("Verify this is the original model and account. Check Studio history for later submissions. Cancel if uncertain. Resume authorizes retopology.", browser.page);
+          const confirmed = await text();
+          if (counts(confirmed)?.[2] !== expected[2] || counts(confirmed)?.[1] !== expected[1] ||
+              !isModelReady(confirmed) || !/Running Nodes\s+Geometry Generation\s+Download/.test(currentModelText(confirmed))) {
+            throw new Error("Restored geometry changed. No generation was submitted.");
+          }
+          fs.writeFileSync(recoveryFile + ".used", ctx.runId, { flag: "wx", mode: 0o600 });
           checkpoint.completedPhases.push("geometry");
           checkpoint.referenceUrls = prior.referenceUrls;
           checkpoint.modelText = prior.modelText;
@@ -294,24 +316,36 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
         await capture("export-menu");
         const modelPath = path.join(ctx.artifactDir, "prop.glb");
         await browser.execute(async page => {
+          assertStudio(page.url());
           const [download] = await Promise.all([
             page.waitForEvent("download", { timeout: 180_000 }),
             page.locator(STUDIO_SELECTORS.glb).filter({ visible: true }).click()
           ]);
-          await download.saveAs(modelPath);
+          assertStudio(page.url());
+          await download.saveAs(modelPath + ".part");
+          ctx.signal.throwIfAborted();
         });
-        const metadata = modelMetadata(input, fs.readFileSync(modelPath), checkpoint.completedPhases);
+        const partial = modelPath + ".part";
+        if (fs.statSync(partial).size > MAX_MODEL_BYTES) throw new Error("GLB exceeds the 512 MiB inspection limit.");
+        const metadata = modelMetadata(input, fs.readFileSync(partial), checkpoint.completedPhases);
+        fs.renameSync(partial, modelPath);
         artifactIds.push((await ctx.addArtifact({ kind: "model", name: "prop.glb", path: modelPath, mimeType: "model/gltf-binary", metadata })).id);
         await saveJson("model-manifest.json", metadata);
         checkpoint.phase = "complete";
       } catch (error) {
-        if (browser && screenshotsAvailable && !browser.page.isClosed()) {
-          await saveJson("last-ui-state.json", await lab.inspect(browser.id).catch(() => ({ checkpoint }))).catch(() => undefined);
-          const file = path.join(ctx.artifactDir, "failure.png");
-          await browser.page.screenshot({ path: file, fullPage: true, timeout: 10_000 }).then(async () => {
-            artifactIds.push((await ctx.addArtifact({ kind: "screenshot", name: "failure.png", path: file, mimeType: "image/png" })).id);
-          }).catch(() => undefined);
-        } else await saveJson("last-ui-state.json", { checkpoint, error: String(error) }).catch(() => undefined);
+        await fs.promises.rm(path.join(ctx.artifactDir, "prop.glb.part"), { force: true }).catch(() => undefined);
+        // Never inspect or screenshot a failure page. It may be a verification challenge.
+        await saveJson("last-ui-state.json", { checkpoint }).catch(() => undefined);
+        if (!ctx.signal.aborted && !input.completedGeometry && checkpoint.completedPhases.length === 1 &&
+            (checkpoint.phase === "geometry" && checkpoint.submission === "complete" ||
+             checkpoint.phase === "prepare-retopology" && checkpoint.submission === "none" ||
+             checkpoint.phase === "retopology" && checkpoint.submission === "none")) {
+          // Only a failed, pre-retopology run may issue a one-use continuation.
+          try {
+            fs.mkdirSync(recoveryDir, { recursive: true });
+            fs.writeFileSync(recoveryFile, evidence(checkpoint), { flag: "wx", mode: 0o600 });
+          } catch { /* Missing evidence must disable recovery, preserving the original failure. */ }
+        }
         await persist().catch(() => undefined);
         throw error;
       } finally {
@@ -322,7 +356,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
         }
       }
       await ctx.step("Hunyuan Global Studio completed", 100);
-      return { artifactIds, summary: "Textured GLB generated in a managed Hunyuan browser profile.", checkpoint };
+      return { artifactIds, summary: "Textured GLB exported from Hunyuan Studio.", checkpoint };
     }
   };
   return [workflow as WorkflowDefinition, createInspectionWorkflow(sdk)];

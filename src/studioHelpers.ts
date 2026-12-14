@@ -1,3 +1,10 @@
+export function assertStudio(url: string): void {
+  const target = new URL(url);
+  if (target.origin !== "https://hy3d.tencent.ai" || !target.pathname.startsWith("/studio/")) {
+    throw new Error("Expected Hunyuan Studio. Check the selected account and page before continuing.");
+  }
+}
+
 export type Topology = "Quads" | "Triangles";
 export const currentModelText = (body: string): string => body.split(/\bAssets\s+Layer\s+Property\b/)[0];
 export const isModelRunning = (body: string): boolean => /Generating|Queuing|\d+%/.test(currentModelText(body));
@@ -11,10 +18,10 @@ export function isModelReady(body: string): boolean {
 }
 export function manualActionReason(body: string, url = ""): string | null {
   const current = currentModelText(body);
-  if (/captcha|verify (?:that )?you(?:'re| are) human|human verification|security verification|complete.*verification/i.test(current)) {
+  if (/safety check|verify your email|captcha|verify (?:that )?you(?:'re| are) human|human verification|security verification|complete.*verification/i.test(current)) {
     return "Complete the Hunyuan verification in the visible Navoke browser, then resume.";
   }
-  if (/^https:\/\/hy3d\.tencent\.ai\/login(?:[/?#]|$)/i.test(url) || /sign in to|log in to|login required|session expired|sign in with|log in with|enter (?:your )?(?:email|verification code)/i.test(current)) {
+  if (/^https:\/\/hy3d\.tencent\.ai\/login(?:-email)?(?:[/?#]|$)/i.test(url) || /sign in to|log in to|login required|session expired|sign in with|log in with|enter (?:your )?(?:email|verification code)/i.test(current)) {
     return "Sign in to Hunyuan in the visible Navoke browser, then resume.";
   }
   return null;
@@ -30,7 +37,7 @@ export function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 export function referenceUrls(images: Array<{ src: string }>): string[] {
-  return [...new Set(images.map((image) => image.src).filter((src) => /_[a-f0-9]{32}\.png(?:[?#]|$)/i.test(src)))];
+  return [...new Set(images.map((image) => image.src.split(/[?#]/)[0]).filter((src) => /_[a-f0-9]{32}\.png(?:[?#]|$)/i.test(src)))];
 }
 export function requireCompletedPhases(completed: readonly string[], required: readonly string[]): void {
   if (!required.every((phase, index) => completed[index] === phase)) {
@@ -38,10 +45,11 @@ export function requireCompletedPhases(completed: readonly string[], required: r
   }
 }
 
+interface ColorMap { index: number; texCoord?: number }
 interface Gltf {
-  meshes?: Array<{ primitives: Array<{ attributes: { POSITION?: number }; indices?: number; mode?: number }> }>;
+  meshes?: Array<{ primitives: Array<{ attributes: { POSITION?: number; [name: string]: number | undefined }; material?: number; indices?: number; mode?: number }> }>;
   accessors?: Array<{ count: number }>;
-  materials?: unknown[];
+  materials?: Array<{ pbrMetallicRoughness?: { baseColorTexture?: ColorMap } }>;
   textures?: Array<{ source?: number }>;
   images?: Array<{ bufferView?: number; uri?: string }>;
   bufferViews?: Array<{ buffer: number; byteOffset?: number; byteLength: number }>;
@@ -90,6 +98,12 @@ export function inspectGlb(data: Buffer): { meshes: number; materials: number; e
     for (const primitive of mesh.primitives) {
       const position = primitive.attributes?.POSITION;
       const vertices = count(position);
+      const color: ColorMap | undefined = gltf.materials[primitive.material ?? -1]?.pbrMetallicRoughness?.baseColorTexture;
+      const source = color && gltf.textures[color.index]?.source;
+      if (!color || source === undefined || !gltf.images[source] ||
+          count(primitive.attributes["TEXCOORD_" + (color.texCoord ?? 0)]) !== vertices) {
+        throw new Error("GLB lacks a mapped base color texture.");
+      }
       if (!positions.has(position!)) { positions.add(position!); vertexCount += vertices; }
       const elements = primitive.indices === undefined ? vertices : count(primitive.indices);
       const mode = primitive.mode ?? 4;
