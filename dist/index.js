@@ -29,6 +29,13 @@ function createWorkflows(sdk) {
         frontImage: z.string().trim().min(1), backImage: z.string().trim().min(1),
         leftImage: z.string().trim().min(1).optional(), rightImage: z.string().trim().min(1).optional(), topImage: z.string().trim().min(1).optional(),
         topology: z.enum(["Quads", "Triangles"], { errorMap: () => ({ message: "Retopology is required. Select Quads or Triangles; Original is no longer supported." }) }).default("Quads"),
+        // Explicit CLI recovery only. Never infer a resume from the last open asset.
+        completedGeometry: z.object({
+            runId: z.string().uuid(), thumbnail: z.string().regex(/^[0-9]+_[a-f0-9]+\.png$/),
+            phase: z.literal("geometry"), submission: z.literal("complete"),
+            completedPhases: z.tuple([z.literal("geometry")]), modelText: z.string(),
+            referenceUrls: z.array(z.string()).min(2)
+        }).optional(),
         profileName: z.string().trim().regex(/^[\w.-]+$/).default("default"), headless: z.boolean().default(true)
     }).strict();
     const outputSchema = z.object({ artifactIds: z.array(z.string()), summary: z.string(), checkpoint: z.unknown().optional() });
@@ -37,7 +44,7 @@ function createWorkflows(sdk) {
             id: exports.HUNYUAN_GLOBAL_WORKFLOW_ID, title: "Hunyuan Global Studio Image to 3D Model",
             aliases: ["notmonsters.hunyuan-studio.image-to-model"],
             description: "Generate a textured GLB from front, rear and optional left, right and top references in a dedicated browser profile.",
-            category: "hunyuan", version: "0.5.1", concurrency: 3, requiresBrowser: true,
+            category: "hunyuan", version: "0.5.3", concurrency: 3, requiresBrowser: true,
             targetUrl: exports.HUNYUAN_GLOBAL_TARGET_URL, outputKinds: ["model", "json"], uiCapabilities: ["browser.profile"],
             inputFields: [
                 ...["front", "back", "left", "right", "top"].map((view) => ({
@@ -54,7 +61,7 @@ function createWorkflows(sdk) {
         async run(input, ctx) {
             input = inputSchema.parse(input);
             if (!sdk.browser?.acquireManagedPage || !sdk.lab)
-                throw new Error("Update and restart Navoke before running Hunyuan 0.5.1; the managed browser SDK is required.");
+                throw new Error("Update and restart Navoke before running Hunyuan 0.5.3; the managed browser SDK is required.");
             const views = (0, studioHelpers_1.referenceViews)(input);
             for (const view of views)
                 if (!node_fs_1.default.statSync(view.file).isFile())
@@ -130,11 +137,26 @@ function createWorkflows(sdk) {
                     pausedMs = beforePaused + Math.max(0, Date.now() - start);
                 }
             }
+            let screenshotsAvailable = true;
             async function capture(label) {
-                await saveJson(`lab-${label}.json`, await browser.execute(() => lab.inspect(browser.id)));
-                const file = node_path_1.default.join(ctx.artifactDir, `${label}.png`);
-                await browser.execute(page => page.screenshot({ path: file, fullPage: true }));
-                artifactIds.push((await ctx.addArtifact({ kind: "screenshot", name: node_path_1.default.basename(file), path: file, mimeType: "image/png" })).id);
+                if (!screenshotsAvailable) {
+                    await saveJson(`state-${label}.json`, { checkpoint, text: (0, studioHelpers_1.currentModelText)(await text()) });
+                    return;
+                }
+                try {
+                    const file = node_path_1.default.join(ctx.artifactDir, `${label}.png`);
+                    await browser.execute(page => page.screenshot({ path: file, fullPage: true, timeout: 8000 }));
+                    artifactIds.push((await ctx.addArtifact({ kind: "screenshot", name: node_path_1.default.basename(file), path: file, mimeType: "image/png" })).id);
+                    await saveJson(`lab-${label}.json`, await browser.execute(() => lab.inspect(browser.id)));
+                }
+                catch (error) {
+                    ctx.signal.throwIfAborted();
+                    if (!/page\.screenshot: Timeout/i.test(String(error)) || browser.page.isClosed())
+                        throw error;
+                    screenshotsAvailable = false;
+                    await ctx.event("browser.screenshot_timeout", "Continuing with text diagnostics after screenshot timeout", { label });
+                    await saveJson(`state-${label}.json`, { checkpoint, text: (0, studioHelpers_1.currentModelText)(await text()) });
+                }
             }
             async function waitFor(check, label, timeoutMs = 180_000) {
                 const start = Date.now();
@@ -171,9 +193,16 @@ function createWorkflows(sdk) {
                 await click(exports.STUDIO_SELECTORS.addViews);
                 for (const view of views) {
                     const selector = exports.STUDIO_SELECTORS.viewCard(view.slot);
-                    const card = await state(selector);
-                    if (card.count !== 1 || !card.text.includes(view.label))
-                        throw new Error(`Unexpected multiview slot layout for ${view.label}.`);
+                    // The portal can still be mounting or hidden when the opening click resolves.
+                    await waitFor(async () => {
+                        await text();
+                        const card = await state(selector);
+                        if (!card.visible || !card.text.trim())
+                            return false;
+                        if (card.count !== 1 || !card.text.includes(view.label))
+                            throw new Error(`Unexpected multiview slot layout for ${view.label}.`);
+                        return true;
+                    }, `show ${view.label} upload slot`, 30_000);
                     await text();
                     await browser.execute(page => page.locator(`${selector} input[type=file]`).setInputFiles(view.file));
                     lab.recordAction(browser.id, `Attached ${view.label}`, { kind: "attach-file", selector, filePaths: [view.file] });
@@ -235,12 +264,34 @@ function createWorkflows(sdk) {
                 await ctx.event("lab.session", "Hunyuan page is available in Workflow Lab", { sessionId: browser.id, profileName: input.profileName, headless: browser.headless });
                 await waitFor(async () => /Image to Geometry/.test(await text()), "Studio ready");
                 await capture("studio-ready");
-                checkpoint.phase = "upload-geometry";
-                await ctx.step("Uploading reference views", 10);
-                await uploadViews();
-                checkpoint.referenceUrls = (0, studioHelpers_1.referenceUrls)(await images());
-                await click(exports.STUDIO_SELECTORS.faceCount);
-                await generate("Generating 50k prop geometry", "geometry", 25);
+                const prior = input.completedGeometry;
+                if (prior) {
+                    const counts = (body) => (0, studioHelpers_1.currentModelText)(body).match(/Model Face Count[^0-9]*(\d+)\s+Vertex Count\s+(\d+)/);
+                    const expected = counts(prior.modelText);
+                    if (!expected || expected[1] !== "50000")
+                        throw new Error("Missing completed geometry measurements.");
+                    startedWork = true;
+                    await ctx.step("Restoring completed geometry", 25, { sourceRun: prior.runId });
+                    await click(`img[src*="/${prior.thumbnail}"]`);
+                    await waitFor(async () => {
+                        const body = await text();
+                        const actual = counts(body);
+                        return (0, studioHelpers_1.isModelReady)(body) && actual?.[1] === expected[1] && actual[2] === expected[2] &&
+                            /Running Nodes\s+Geometry Generation\s+Download/.test((0, studioHelpers_1.currentModelText)(body));
+                    }, "verify saved geometry before retopology", 30000);
+                    checkpoint.completedPhases.push("geometry");
+                    checkpoint.referenceUrls = prior.referenceUrls;
+                    checkpoint.modelText = prior.modelText;
+                    await ctx.event("geometry.restored", "Verified saved geometry without resubmission", { sourceRun: prior.runId, thumbnail: prior.thumbnail });
+                }
+                else {
+                    checkpoint.phase = "upload-geometry";
+                    await ctx.step("Uploading reference views", 10);
+                    await uploadViews();
+                    checkpoint.referenceUrls = (0, studioHelpers_1.referenceUrls)(await images());
+                    await click(exports.STUDIO_SELECTORS.faceCount);
+                    await generate("Generating 50k prop geometry", "geometry", 25);
+                }
                 checkpoint.phase = "prepare-retopology";
                 checkpoint.submission = "none";
                 await persist();
@@ -280,7 +331,7 @@ function createWorkflows(sdk) {
                 checkpoint.phase = "complete";
             }
             catch (error) {
-                if (browser && !browser.page.isClosed()) {
+                if (browser && screenshotsAvailable && !browser.page.isClosed()) {
                     await saveJson("last-ui-state.json", await lab.inspect(browser.id).catch(() => ({ checkpoint }))).catch(() => undefined);
                     const file = node_path_1.default.join(ctx.artifactDir, "failure.png");
                     await browser.page.screenshot({ path: file, fullPage: true, timeout: 10_000 }).then(async () => {

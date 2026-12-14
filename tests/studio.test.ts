@@ -21,7 +21,7 @@ function glb(): Buffer {
   return buffer;
 }
 
-function harness(settings: { failStage?: number; login?: boolean; abortStage?: number; invalidDownload?: boolean; interruptedSubmit?: boolean; staleStage?: number; interruptedStage?: number; neverReadyStage?: number } = {}) {
+function harness(settings: { screenshotTimeout?: boolean; delayedSlot?: boolean; failStage?: number; login?: boolean; abortStage?: number; invalidDownload?: boolean; interruptedSubmit?: boolean; staleStage?: number; interruptedStage?: number; neverReadyStage?: number } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hunyuan-studio-")); temporary.push(dir);
   const frontImage = path.join(dir, "front.png"); const backImage = path.join(dir, "back.png");
   fs.writeFileSync(frontImage, "png"); fs.writeFileSync(backImage, "png");
@@ -35,11 +35,17 @@ function harness(settings: { failStage?: number; login?: boolean; abortStage?: n
     if (runningReads > 0) { runningReads--; return "Generating... 36% Assets Layer Property Generation Failed"; }
     if (settings.neverReadyStage === stage) return "Generating... 36%";
     if (settings.failStage === stage) return "Server is overloaded";
-    return "Image to Geometry Vertex Count 3 Download Assets Layer Property Generation Failed";
+    return "Image to Geometry Model Face Count 50000 Vertex Count 3 Running Nodes Geometry Generation Download Assets Layer Property Generation Failed";
   };
   const imageList = () => [...uploaded].map((_value, index) => ({ src: `https://example.com/ref_${String.fromCharCode(97 + index).repeat(32)}.png` }));
   const locator = (selector: string): any => ({
-    filter() { return this; }, first() { return this; }, count: async () => 1, isVisible: async () => true,
+    filter() { return this; }, first() { return this; }, count: async () => {
+      if (settings.delayedSlot && selector === STUDIO_SELECTORS.viewCard(2)) {
+        settings.delayedSlot = false;
+        return 0;
+      }
+      return 1;
+    }, isVisible: async () => true,
     innerText: async () => selector === "body" ? body() : uploaded.has(selector) ? "image" : ["Front View", "Back View", "Left View", "Right View", "Top View"][Number(selector.match(/nth-child\((\d+)\)/)?.[1] || 2) - 2],
     evaluateAll: async () => imageList(), hover: async () => { actions.push({ kind: "hover", selector }); },
     click: async () => {
@@ -55,7 +61,7 @@ function harness(settings: { failStage?: number; login?: boolean; abortStage?: n
     setInputFiles: async () => { uploaded.add(selector.replace(" input[type=file]", "")); actions.push({ kind: "attach-file", selector }); }
   });
   const page: any = { locator, url: () => "https://hy3d.tencent.ai/studio/creation/prop/geo", isClosed: () => closed,
-    bringToFront: vi.fn(async () => undefined), screenshot: async ({ path: file }: any) => { fs.writeFileSync(file, "screenshot"); },
+    bringToFront: vi.fn(async () => undefined), screenshot: async ({ path: file }: any) => { if (settings.screenshotTimeout) throw new Error("page.screenshot: Timeout"); fs.writeFileSync(file, "screenshot"); },
     waitForEvent: async () => ({ saveAs: async (file: string) => fs.writeFileSync(file, settings.invalidDownload ? Buffer.from("invalid") : glb()) }) };
   const browser = { id: "managed-page", page, paused: false, headless: true,
     execute: async (action: any) => { controller.signal.throwIfAborted(); return action(page); },
@@ -110,6 +116,27 @@ describe("Studio evidence", () => {
 });
 
 describe("managed Studio pipeline", () => {
+  it("waits for the upload portal without repeating submissions", async () => {
+    vi.useFakeTimers();
+    const h = harness({ delayedSlot: true });
+    const run = h.workflow.run(h.workflow.inputSchema.parse(h.input), h.ctx);
+    await vi.runAllTimersAsync();
+    await run;
+    expect(h.actions.filter(action => action.kind === "attach-file")).toHaveLength(4);
+    expect(h.actions.filter(action => action.selector === STUDIO_SELECTORS.generate)).toHaveLength(3);
+  });
+  it("restores only completed geometry and tolerates a screenshot timeout", async () => {
+    const h = harness({ screenshotTimeout: true });
+    const completedGeometry = {
+      runId: "aaaabbbb-1111-4111-8111-111111111111", thumbnail: "123_abcd.png", phase: "geometry",
+      submission: "complete", completedPhases: ["geometry"], referenceUrls: ["a", "b"],
+      modelText: "Model Face Count 50000 Vertex Count 3"
+    };
+    expect(h.workflow.inputSchema.safeParse({ ...h.input, completedGeometry: { ...completedGeometry, submission: "submitted" } }).success).toBe(false);
+    await h.workflow.run(h.workflow.inputSchema.parse({ ...h.input, completedGeometry }), h.ctx);
+    expect(h.actions.filter(a => a.selector === STUDIO_SELECTORS.generate)).toHaveLength(2);
+    expect(h.artifacts.some(a => a.name === "prop.glb")).toBe(true);
+  });
   it("defaults to headless profiles and validates inputs", () => {
     const { workflow } = harness();
     expect(workflow.inputSchema.parse({ frontImage: "a", backImage: "b" })).toMatchObject({ topology: "Quads", headless: true, profileName: "default" });
