@@ -21,8 +21,7 @@ function createInspectionWorkflow(sdk) {
         sessionId: z.string().min(1).optional(), profileName: z.string().trim().regex(/^[\w.-]+$/).default("default"),
         queries: z.array(query).default([]), actions: z.array(action).default([]),
         image: z.string().min(1).optional(), uploadSelector: z.string().min(1).optional(),
-        downloadSelector: z.string().min(1).optional(), closeAfter: z.boolean().default(false),
-        clientId: z.never({ invalid_type_error: "Extension clientId is retired. Select a managed Playwright sessionId, or omit it to open a visible profile." }).optional()
+        downloadSelector: z.string().min(1).optional(), closeAfter: z.boolean().default(false)
     }).strict().refine(input => Boolean(input.image) === Boolean(input.uploadSelector), { message: "image and uploadSelector must be supplied together." });
     const outputSchema = z.object({ artifactIds: z.array(z.string()), summary: z.string(), sessionId: z.string() });
     const workflow = {

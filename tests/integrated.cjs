@@ -35,7 +35,6 @@ async function main() {
     const page = await app.firstWindow();
     await page.evaluate(async dir => {
       await window.navoke.dismissFirstRunAgentSetup();
-      await window.navoke.dismissFirstRunBrowserExtensionSetup();
       await window.navoke.openProject(dir);
     }, project);
     await page.reload();
@@ -47,6 +46,25 @@ async function main() {
       if (!await guest.protocol.isProtocolHandled("https")) throw Error("Offline fixture unavailable");
     }, { html: fs.readFileSync(path.join(__dirname, "studio.html"), "utf8"), glb: pathToFileURL(model).href });
     cli("plugin-install", plugin);
+    const inspectionInput = path.join(root, "inspect.json");
+    fs.writeFileSync(inspectionInput, JSON.stringify({
+      profileName: "navoke-integrated", queries: [{ kind: "text", selector: "body" }], closeAfter: true
+    }));
+    const inspection = cli("run", "navoke.hunyuan.global.inspect", "--input", inspectionInput);
+    const inspectionId = inspection.run?.id || inspection.runId;
+    for (let attempt = 0; ; attempt++) {
+      const { run, artifacts } = cli("get", inspectionId).detail;
+      if (run.status === "completed") {
+        const report = artifacts.find(item => item.name === "inspection.json");
+        assert.equal(JSON.parse(fs.readFileSync(report.path, "utf8")).inspection.session.mode, "integrated");
+        assert.ok(artifacts.some(item => item.kind === "screenshot" && fs.statSync(item.path).size > 0));
+        console.log("Integrated inspection passed");
+        break;
+      }
+      assert.ok(["queued", "running"].includes(run.status), run.error || run.status);
+      if (attempt >= 80) throw Error("Inspection timed out");
+      await delay(400);
+    }
     const job = cli("run", "navoke.hunyuan.global.image-to-model", "--input", input, "--name", "Offline Studio regression");
     const id = job.run?.id || job.runId;
     for (let i = 0; i < 90; i++) {

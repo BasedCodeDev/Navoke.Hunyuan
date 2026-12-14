@@ -44,7 +44,7 @@ For explicit CLI recovery use identical reference files in the same project and 
 ## Standalone profiles and sign-in
 
 Navoke owns a full Chromium persistent context, using Playwright's `chromium` channel
-and `headless: true` by default. The Chrome extension is no longer required for Hunyuan.
+and `headless: true` by default.
 The browser binaries installed with Navoke must match its Playwright version.
 
 Profiles are stored inside the project's `.navoke/browser-profiles`, with owner
