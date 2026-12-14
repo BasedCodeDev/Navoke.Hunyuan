@@ -1,6 +1,6 @@
 # Navoke Hunyuan
 
-Navoke workflow plugin `navoke.hunyuan` for plugin API 1. Requires the managed browser SDK. See [generation and inspection](Docs/hunyuan-image-to-model-automation.md).
+Navoke workflow plugin `navoke.hunyuan` for plugin API 2. Requires Navoke 0.3.0 or later. Upgrade Navoke first and finish any active runs before changing plugin versions. See [generation and inspection](Docs/hunyuan-image-to-model-automation.md).
 
 ## Browser choice
 

@@ -7,10 +7,11 @@ it("loads the consolidated headless Hunyuan workflows", () => {
   const definitions = require("../" + plugin.entrypoint).createWorkflows({ schema: { z }, browser: {}, files: {} });
   const registrations: { definition: WorkflowDefinition }[] = definitions.map((definition: WorkflowDefinition) => ({ definition }));
   expect(definitions.map((workflow: WorkflowDefinition) => workflow.manifest.id)).toEqual(plugin.workflows);
+  for (const workflow of definitions) expect(workflow.manifest.version).toBe(plugin.version);
   expect(plugin.version).toBe(require("../package.json").version);
   expect(plugin).toMatchObject({
     id: "navoke.hunyuan",
-    pluginApiVersion: "1"
+    pluginApiVersion: "2"
   });
   expect(registrations.map((registration) => registration.definition.manifest.id)).toEqual([
     "navoke.hunyuan.global.image-to-model", "navoke.hunyuan.global.inspect"
@@ -18,14 +19,14 @@ it("loads the consolidated headless Hunyuan workflows", () => {
   const workflow = registrations
     .find((registration) => registration.definition.manifest.id === "navoke.hunyuan.global.image-to-model")!.definition;
   expect(workflow.manifest).toMatchObject({
-    version: "0.5.4",
+    version: "0.6.0",
     targetUrl: "https://hy3d.tencent.ai/studio/creation/prop/geo",
     title: "Hunyuan Global Studio Image to 3D Model",
     requiresBrowser: true,
     outputKinds: ["model", "json"],
     concurrency: 3
   });
-  expect(workflow.manifest.version).toBe("0.5.4");
+  expect(workflow.manifest.version).toBe("0.6.0");
   expect(workflow.manifest.inputFields.map((field) => field.name)).toEqual(["frontImage", "backImage", "leftImage", "rightImage", "topImage", "topology", "profileName", "headless"]);
   expect(plugin.capabilities).toContain("browser");
   const registry = new Map();

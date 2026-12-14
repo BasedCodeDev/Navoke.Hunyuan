@@ -1,6 +1,6 @@
 # Hunyuan Global Studio in Navoke
 
-`navoke.hunyuan@0.5.4` provides two workflows:
+`navoke.hunyuan@0.6.0` provides two workflows:
 
 - `navoke.hunyuan.global.image-to-model`: reference images to textured GLB.
 - `navoke.hunyuan.global.inspect`: visible sign-in, page inspection, calibration, and download recovery.
@@ -37,7 +37,7 @@ The dedicated generation tab is view-only until Navoke confirms a pause. Use **P
 
 ### Geometry continuation
 
-Only a failed 0.5.4 run with completed geometry and no attempted retopology can create a one-use recovery record under `.navoke/hunyuan-recovery`. An application crash or cancellation may leave no record. Older evidence cannot safely establish whether a continuation already ran.
+Only a failed 0.6.0 run with completed geometry and no attempted retopology can create a one-use recovery record under `.navoke/hunyuan-recovery`. An application crash or cancellation may leave no record. Older evidence cannot safely establish whether a continuation already ran.
 
 For explicit CLI recovery use identical reference files in the same project and profile. Set `completedGeometry` to an object with the source UUID as `runId`, verified Studio thumbnail filename as `thumbnail`, the saved geometry checkpoint’s `modelText` and `referenceUrls`, and `"phase":"geometry","submission":"complete","completedPhases":["geometry"]`. The plugin checks the file hashes, checkpoint and Studio measurements. Manually reconcile the selected model and later work in Studio before resuming. The recovery record is consumed before downstream work. Do not delete or reuse records to force a retry.
 
