@@ -1,0 +1,26 @@
+<!doctype html><title>Offline workflow test</title>
+<div id="studio">Image to Geometry</div><div id="progress"></div>
+<button>Multi-View</button>
+<button id="add">Add Multi-View (Min2, Max8)</button>
+<section id="cards" class="h-[730px]"></section>
+<button>50k</button><button id="submit">Generate Now</button>
+<a href="/studio/creation/prop/poly">Retopology</a><button>Triangles</button><button>Low</button>
+<a href="/studio/creation/prop/texture">Texture</a><button>Image-to-Texture</button>
+<aside><button class="toolbar-button-TCrII">Download</button></aside>
+<a id="exportFile" download="export.glb">glb</a>
+<script>
+const cards=document.querySelector('#cards');
+document.querySelector('#add').onclick=()=>{cards.innerHTML='<div></div>';for (const side of ['Front','Back']) {
+ const slot=document.createElement('div');slot.innerHTML=side+' View<input type=file>';
+ slot.querySelector('input').onchange=e=>{slot.innerText=e.target.files[0].name;};
+ cards.append(slot);
+}};
+document.querySelector('#submit').onclick=()=>{
+ const key=location.pathname;
+ if(localStorage[key]) { document.querySelector('#progress').innerText='Generation failed'; return; }
+ localStorage[key]='submitted';
+ document.querySelector('#progress').innerText='Generating';
+ setTimeout(()=>document.querySelector('#progress').innerText='Vertex Count 7098',3000);
+};
+if(location.pathname.endsWith('texture'))fetch('/sample.glb').then(r=>r.blob()).then(blob=>{document.querySelector('#exportFile').href=URL.createObjectURL(blob)});
+</script>

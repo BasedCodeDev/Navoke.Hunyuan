@@ -24,7 +24,7 @@ export interface WorkflowDefinition<TInput = unknown, TOutput = unknown> {
     aliases?: string[];
     id: string; title: string; description: string; category: "hunyuan"; version: string; concurrency: number;
     requiresBrowser: boolean; targetUrl?: string; outputKinds: Array<"model" | "download" | "trace" | "screenshot" | "json">;
-    uiCapabilities?: Array<"browser.profile">; inputFields: WorkflowField[];
+    uiCapabilities?: Array<"browser.profile" | "browser.integrated">; inputFields: WorkflowField[];
   };
   inputSchema: zod.ZodType<TInput, zod.ZodTypeDef, unknown>;
   outputSchema: zod.ZodType<TOutput, zod.ZodTypeDef, unknown>;
@@ -50,7 +50,9 @@ export interface WorkflowLab {
 export interface WorkflowSdk {
   schema: { z: typeof zod.z };
   browser: {
+    supportsIntegratedTabs?: boolean;
     acquireManagedPage(input: {
+      backend?: "integrated" | "playwright"; exclusiveIntegrated?: boolean; maxDownloadBytes?: number;
       paths: WorkflowContext["paths"]; workflowId: string; profileName: string; headless: boolean; url: string;
       signal?: AbortSignal; artifactDir?: string; runId?: string; isPaused?: () => boolean; hasWork?: () => boolean;
       beforeRestart?: () => Promise<void>; afterRestart?: (page: Page) => Promise<void>; onTrace?: (file: string) => Promise<void>;

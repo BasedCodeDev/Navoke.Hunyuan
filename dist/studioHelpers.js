@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.isModelRunning = exports.currentModelText = void 0;
+exports.assertStudio = assertStudio;
 exports.modelFailure = modelFailure;
 exports.isModelReady = isModelReady;
 exports.manualActionReason = manualActionReason;
@@ -10,6 +11,12 @@ exports.requireCompletedPhases = requireCompletedPhases;
 exports.inspectGlb = inspectGlb;
 exports.referenceViews = referenceViews;
 exports.modelMetadata = modelMetadata;
+function assertStudio(url) {
+    const target = new URL(url);
+    if (target.origin !== "https://hy3d.tencent.ai" || !target.pathname.startsWith("/studio/")) {
+        throw new Error("Expected Hunyuan Studio. Check the selected account and page before continuing.");
+    }
+}
 const currentModelText = (body) => body.split(/\bAssets\s+Layer\s+Property\b/)[0];
 exports.currentModelText = currentModelText;
 const isModelRunning = (body) => /Generating|Queuing|\d+%/.test((0, exports.currentModelText)(body));
@@ -24,10 +31,10 @@ function isModelReady(body) {
 }
 function manualActionReason(body, url = "") {
     const current = (0, exports.currentModelText)(body);
-    if (/captcha|verify (?:that )?you(?:'re| are) human|human verification|security verification|complete.*verification/i.test(current)) {
+    if (/safety check|verify your email|captcha|verify (?:that )?you(?:'re| are) human|human verification|security verification|complete.*verification/i.test(current)) {
         return "Complete the Hunyuan verification in the visible Navoke browser, then resume.";
     }
-    if (/^https:\/\/hy3d\.tencent\.ai\/login(?:[/?#]|$)/i.test(url) || /sign in to|log in to|login required|session expired|sign in with|log in with|enter (?:your )?(?:email|verification code)/i.test(current)) {
+    if (/^https:\/\/hy3d\.tencent\.ai\/login(?:-email)?(?:[/?#]|$)/i.test(url) || /sign in to|log in to|login required|session expired|sign in with|log in with|enter (?:your )?(?:email|verification code)/i.test(current)) {
         return "Sign in to Hunyuan in the visible Navoke browser, then resume.";
     }
     return null;
@@ -41,7 +48,7 @@ function abortableDelay(ms, signal) {
     });
 }
 function referenceUrls(images) {
-    return [...new Set(images.map((image) => image.src).filter((src) => /_[a-f0-9]{32}\.png(?:[?#]|$)/i.test(src)))];
+    return [...new Set(images.map((image) => image.src.split(/[?#]/)[0]).filter((src) => /_[a-f0-9]{32}\.png(?:[?#]|$)/i.test(src)))];
 }
 function requireCompletedPhases(completed, required) {
     if (!required.every((phase, index) => completed[index] === phase)) {
@@ -104,6 +111,12 @@ function inspectGlb(data) {
         for (const primitive of mesh.primitives) {
             const position = primitive.attributes?.POSITION;
             const vertices = count(position);
+            const color = gltf.materials[primitive.material ?? -1]?.pbrMetallicRoughness?.baseColorTexture;
+            const source = color && gltf.textures[color.index]?.source;
+            if (!color || source === undefined || !gltf.images[source] ||
+                count(primitive.attributes["TEXCOORD_" + (color.texCoord ?? 0)]) !== vertices) {
+                throw new Error("GLB lacks a mapped base color texture.");
+            }
             if (!positions.has(position)) {
                 positions.add(position);
                 vertexCount += vertices;

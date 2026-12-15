@@ -1,6 +1,6 @@
-# Hunyuan Global Studio with Playwright
+# Hunyuan Global Studio in Navoke
 
-`navoke.hunyuan@0.5.1` provides two workflows:
+`navoke.hunyuan@0.6.0` provides two workflows:
 
 - `navoke.hunyuan.global.image-to-model`: reference images to textured GLB.
 - `navoke.hunyuan.global.inspect`: visible sign-in, page inspection, calibration, and download recovery.
@@ -29,10 +29,22 @@ a running state before a completed model is accepted. Ordered completion evidenc
 gates texture painting, export, and metadata. Both topology modes download a textured
 GLB with embedded images.
 
-## Profiles and sign-in
+## Integrated browser
+
+Use a regular Navoke tab to sign in at https://hy3d.tencent.ai. Select **Use the integrated browser** for generation or inspection. CLI callers use `"profileName":"navoke-integrated","headless":false`. One generation can use the shared account at a time. Another request while it is busy fails before submitting. Close inspection sessions through Workflow Lab.
+
+The dedicated generation tab is view-only until Navoke confirms a pause. Use **Pause and interact**, complete the requested action, then **Resume workflow**. Never click Generate during recovery. Verify the active model and account first. Check service history after cancellation or a lost tab. Remote jobs may continue. Resubmission starts over.
+
+### Geometry continuation
+
+Only a failed 0.6.0 run with completed geometry and no attempted retopology can create a one-use recovery record under `.navoke/hunyuan-recovery`. An application crash or cancellation may leave no record. Older evidence cannot safely establish whether a continuation already ran.
+
+For explicit CLI recovery use identical reference files in the same project and profile. Set `completedGeometry` to an object with the source UUID as `runId`, verified Studio thumbnail filename as `thumbnail`, the saved geometry checkpoint’s `modelText` and `referenceUrls`, and `"phase":"geometry","submission":"complete","completedPhases":["geometry"]`. The plugin checks the file hashes, checkpoint and Studio measurements. Manually reconcile the selected model and later work in Studio before resuming. The recovery record is consumed before downstream work. Do not delete or reuse records to force a retry.
+
+## Standalone profiles and sign-in
 
 Navoke owns a full Chromium persistent context, using Playwright's `chromium` channel
-and `headless: true` by default. The Chrome extension is no longer required for Hunyuan.
+and `headless: true` by default.
 The browser binaries installed with Navoke must match its Playwright version.
 
 Profiles are stored inside the project's `.navoke/browser-profiles`, with owner
@@ -46,7 +58,7 @@ captures its own download event, so simultaneous exports have no global download
 A mode change waits for the existing profile cohort to finish; an open standalone visible
 inspection session must be closed before a headless run can acquire that profile.
 
-## Manual recovery
+## Standalone manual recovery
 
 Login redirects, expired sessions, and verification prompts trigger a profile-wide
 barrier. Navoke waits for current browser operations, saves checkpoints and trace segments,
@@ -84,8 +96,8 @@ Generation registers:
   `requestedGeometryFaces` describes source generation, not the exported triangle count;
   completed Low retopology is recorded separately. GLB triangulates Quads exports.
 - `lab-*.json`, screenshots, and `workflow-lab-session.json` for calibration.
-- Shared-profile Playwright trace segments copied into each participating run.
-- A checkpoint and best-effort failure screenshot/inspection when execution fails.
+- Standalone Playwright trace segments for participating runs.
+- A checkpoint on failure. Optional Lab captures stop when unavailable. Authentication screens are excluded from automatic inspection.
 
 Traces include other jobs sharing the profile and may contain authenticated page content.
 They remain local artifacts. Structural GLB validation does not establish visual likeness;
@@ -95,8 +107,7 @@ review generated models separately.
 
 Update the Navoke runtime before installing this plugin: it needs the managed-browser SDK.
 Build with `npm.cmd run build`, then install through `navoke --project <project> plugin-install
-<plugin-directory>`. Back up and uninstall older packages before installing a replacement
-version with duplicate workflow IDs.
+<plugin-directory>`. Local updates on the new runtime keep one rollback version. Finish active jobs first. Keep GitHub installations on their reviewed update path.
 Remove the retired installed `notmonsters.hunyuan-studio` package too: its exact workflow
 IDs otherwise take precedence over compatibility aliases. Inputs using `Original` must
 be changed to `Quads` or `Triangles`.
@@ -112,3 +123,12 @@ their original provenance. Old inspection inputs using `clientId` need a managed
 Run `npm run typecheck` and `npm test`. The mocked suite covers topology,
 view ordering, recovery, cancellation and tracing. Live generation requires
 an authenticated profile, real reference images and review of the models.
+
+
+Run the offline integration from this plugin directory after building both worktrees. Supply an existing textured Studio GLB below 512 MiB and two reference PNG files.
+
+```sh
+node tests/integrated.cjs /path/to/Navoke model.glb front.png back.png
+```
+
+The test installs the compiled plugin into a temporary Navoke profile and intercepts HTTPS in the integrated browser. It checks the three recorded submissions and compares the registered model with the fixture byte for byte. Set `NAVOKE_TEST_EXECUTABLE` to test a packaged desktop build. The isolated test project stays in `.tmp` for diagnosis.
