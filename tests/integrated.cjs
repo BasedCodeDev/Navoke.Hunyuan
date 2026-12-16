@@ -18,7 +18,7 @@ async function main() {
   const plugin = path.join(root, "plugin");
   fs.mkdirSync(project);
   fs.mkdirSync(plugin);
-  for (const name of ["dist", "plugin.json"]) {
+  for (const name of ["dist", "plugin.json", "skills"]) {
     fs.cpSync(path.join(__dirname, "..", name), path.join(plugin, name), { recursive: true });
   }
   const input = path.join(root, "input.json");
@@ -46,6 +46,17 @@ async function main() {
       if (!await guest.protocol.isProtocolHandled("https")) throw Error("Offline fixture unavailable");
     }, { html: fs.readFileSync(path.join(__dirname, "studio.html"), "utf8"), glb: pathToFileURL(model).href });
     cli("plugin-install", plugin);
+    const manifest = require("../plugin.json");
+    const available = cli("workflows").workflows;
+    for (const id of manifest.workflows) {
+      const guide = fs.readFileSync(path.join(plugin, manifest.agentInstructions[id]), "utf8");
+      const summary = guide.split(/\r?\n/).find(line => line.trim() && !line.startsWith("#"));
+      const listed = available.find(entry => entry.manifest.id === id);
+      assert.deepEqual(listed.agentInstructions, { summary });
+      const detail = cli("workflow", id).workflow;
+      assert.equal(detail.plugin.version, manifest.version);
+      assert.deepEqual(detail.agentInstructions, { summary, markdown: guide });
+    }
     const inspectionInput = path.join(root, "inspect.json");
     fs.writeFileSync(inspectionInput, JSON.stringify({
       profileName: "navoke-integrated", queries: [{ kind: "text", selector: "body" }], closeAfter: true

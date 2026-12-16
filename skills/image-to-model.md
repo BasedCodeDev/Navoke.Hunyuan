@@ -4,12 +4,13 @@ Use this workflow to create a textured GLB from matching reference images or reg
 
 ## Prepare the views
 
-1. Reuse suitable references. For regeneration from an existing model, prefer true orthographic renders of that model. Confirm the front direction and use the same pose, camera scale, lighting and framing for each view. A perspective camera aimed straight at the subject still introduces perspective. If you lack a suitable renderer or references, explain the missing step before submitting.
-2. If the user wants a turnaround made from artwork, use an authorized image tool. Adapt this prompt to the subject and explain that unseen details are inferred.
+1. Reuse suitable references. Start with front and back. Include a side only when it reveals useful shape or detail. Add a top view when useful or requested. If a view is explicitly requested, prepare it or explain what is missing.
+2. For an existing model, prefer true orthographic renders. Confirm the front direction and match pose, camera scale, lighting and framing. If available, inspect `navoke.model-renderer.render-image` for its external Blender recipe. The plugin's preview camera is perspective. If you lack a suitable renderer or references, explain the missing step before submitting.
+3. For artwork, reuse the original for any view it already satisfies. For each missing view, make an independent edit from the **same original** image with an authorized image tool. With Navoke ChatGPT, inspect `navoke.chatgpt.extension-image-prompt-transform` and use the original `image` path for every edit. Never feed a generated view into the next edit. Explain that unseen details are inferred.
 
-   > Create a 2×2 orthographic turnaround of the attached subject. Place front and rear elevations in the top row and left and right elevations in the bottom row. Preserve the design, materials, pose, proportions and visible asymmetries. Keep the subject at the same scale in every panel. Align the baselines. Use a plain white background, clear gutters and no labels, shadows or perspective.
+   > Using the attached subject as the original design reference, produce one straight-on orthographic rear elevation. Preserve proportions, pose, scale, materials, colors and visible asymmetries. Center the complete subject on plain white. Leave clear margins. No perspective, labels, shadows or extra views.
 
-3. Inspect the result. Split a sheet into individual PNGs, one complete view per file. Center each on an equal canvas without stretching or clipping it. Check distinctive features, colors and orientation across views. Resolve a missing or ambiguous front or back before running. Omit unreliable optional views. Never substitute a mirrored front for the rear.
+4. Check landmarks, scale, baseline, colors and orientation across views. If supplied with an existing sheet, split it into individual PNGs. Keep one complete view per equal canvas without stretching or clipping. Convert other formats to PNG. Resolve any missing or ambiguous front or back before running. Never mirror the front to fabricate a rear view. Omit unreliable optional views.
 
 ## Submit once
 

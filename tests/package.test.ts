@@ -55,16 +55,25 @@ it("loads the consolidated headless Hunyuan workflows", () => {
   expect(parsed.data).not.toHaveProperty("autoRig");
 });
 
-it("ships guidance with valid example inputs for both workflows", () => {
+it("ships a usable agent guide with valid inputs for every workflow", () => {
   const plugin = require("../plugin.json");
   const workflows: WorkflowDefinition[] = require("../" + plugin.entrypoint).createWorkflows({ schema: { z } });
   expect(Object.keys(plugin.agentInstructions).sort()).toEqual([...plugin.workflows].sort());
   for (const workflow of workflows) {
-    const file = plugin.agentInstructions[workflow.manifest.id];
+    const id = workflow.manifest.id;
+    const file = plugin.agentInstructions[id];
     const guide = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
-    const example = guide.match(/```json\s+([\s\S]+?)```/);
-    expect(example, file).toBeTruthy();
-    expect(workflow.inputSchema.safeParse(JSON.parse(example![1])).success, file).toBe(true);
-    if (workflow.manifest.id.endsWith("image-to-model")) expect(guide).toContain("orthographic turnaround");
+    expect(Buffer.byteLength(guide)).toBeLessThanOrEqual(65536);
+    const examples = [...guide.matchAll(/```json\s+([\s\S]+?)```/g)];
+    expect(examples.length, file).toBeGreaterThan(0);
+    for (const [, example] of examples) {
+      const input = JSON.parse(example);
+      const parsed = workflow.inputSchema.parse(input);
+      expect(parsed, file).toMatchObject(input);
+    }
+    if (id.endsWith("image-to-model")) {
+      expect(guide).toContain("orthographic turnaround");
+      expect(guide).toContain("same original");
+    }
   }
 });
