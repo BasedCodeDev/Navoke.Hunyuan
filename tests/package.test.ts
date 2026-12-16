@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import type { WorkflowDefinition } from "../src/sdkTypes";
@@ -19,14 +21,13 @@ it("loads the consolidated headless Hunyuan workflows", () => {
   const workflow = registrations
     .find((registration) => registration.definition.manifest.id === "navoke.hunyuan.global.image-to-model")!.definition;
   expect(workflow.manifest).toMatchObject({
-    version: "0.6.0",
+    version: "0.6.1",
     targetUrl: "https://hy3d.tencent.ai/studio/creation/prop/geo",
     title: "Hunyuan Global Studio Image to 3D Model",
     requiresBrowser: true,
     outputKinds: ["model", "json"],
     concurrency: 3
   });
-  expect(workflow.manifest.version).toBe("0.6.0");
   expect(workflow.manifest.inputFields.map((field) => field.name)).toEqual(["frontImage", "backImage", "leftImage", "rightImage", "topImage", "topology", "profileName", "headless"]);
   expect(plugin.capabilities).toContain("browser");
   const registry = new Map();
@@ -52,4 +53,18 @@ it("loads the consolidated headless Hunyuan workflows", () => {
   expect(parsed.data).not.toHaveProperty("retopologyType");
   expect(parsed.data).not.toHaveProperty("generateTexture");
   expect(parsed.data).not.toHaveProperty("autoRig");
+});
+
+it("ships guidance with valid example inputs for both workflows", () => {
+  const plugin = require("../plugin.json");
+  const workflows: WorkflowDefinition[] = require("../" + plugin.entrypoint).createWorkflows({ schema: { z } });
+  expect(Object.keys(plugin.agentInstructions).sort()).toEqual([...plugin.workflows].sort());
+  for (const workflow of workflows) {
+    const file = plugin.agentInstructions[workflow.manifest.id];
+    const guide = fs.readFileSync(path.join(__dirname, "..", file), "utf8");
+    const example = guide.match(/```json\s+([\s\S]+?)```/);
+    expect(example, file).toBeTruthy();
+    expect(workflow.inputSchema.safeParse(JSON.parse(example![1])).success, file).toBe(true);
+    if (workflow.manifest.id.endsWith("image-to-model")) expect(guide).toContain("orthographic turnaround");
+  }
 });

@@ -1,9 +1,13 @@
 {
   "id": "navoke.hunyuan",
   "name": "Navoke Hunyuan",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "pluginApiVersion": "2",
   "entrypoint": "dist/index.js",
   "workflows": ["navoke.hunyuan.global.image-to-model", "navoke.hunyuan.global.inspect"],
+  "agentInstructions": {
+    "navoke.hunyuan.global.image-to-model": "skills/image-to-model.md",
+    "navoke.hunyuan.global.inspect": "skills/inspect.md"
+  },
   "capabilities": ["filesystem.artifacts", "browser"]
 }

@@ -4,12 +4,14 @@ Navoke workflow plugin `navoke.hunyuan` for plugin API 2. Requires Navoke 0.3.0 
 
 ## Browser choice
 
-Use **Browser** in Navoke to sign in manually, then enable **Use the integrated browser** in the workflow. The shared sign-in applies across projects. A separate Playwright profile remains available for independent accounts. Install a Navoke build with integrated tab support first.
+Use **Browser** in Navoke to sign in manually. Current Navoke builds use the shared integrated session across projects. Omit `profileName` and `headless` from CLI inputs. On older builds with a browser choice, select **Use the integrated browser**.
 
 ## Workflows
 
-- `navoke.hunyuan.global.image-to-model`
-- `navoke.hunyuan.global.inspect`
+- [Prepare references and generate a model](skills/image-to-model.md) with `navoke.hunyuan.global.image-to-model`.
+- [Check sign-in or inspect a session](skills/inspect.md) with `navoke.hunyuan.global.inspect`.
+
+On Navoke builds with agent instruction support, `navoke workflow <workflowId>` returns the matching guide for the installed version.
 
 ## Install
 

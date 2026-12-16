@@ -53,7 +53,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
       id: HUNYUAN_GLOBAL_WORKFLOW_ID, title: "Hunyuan Global Studio Image to 3D Model",
       aliases: ["notmonsters.hunyuan-studio.image-to-model"],
       description: "Generate a textured GLB from front, rear and optional left, right and top references in Navoke or a separate browser.",
-      category: "hunyuan", version: "0.6.0", concurrency: 3, requiresBrowser: true,
+      category: "hunyuan", version: "0.6.1", concurrency: 3, requiresBrowser: true,
       targetUrl: HUNYUAN_GLOBAL_TARGET_URL, outputKinds: ["model", "json"], uiCapabilities: ["browser.profile", "browser.integrated"],
       inputFields: [
         ...["front", "back", "left", "right", "top"].map((view): WorkflowField => ({
@@ -69,7 +69,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
     inputSchema, outputSchema,
     async run(input, ctx) {
       input = inputSchema.parse(input);
-      if (!sdk.browser?.acquireManagedPage || !sdk.lab) throw new Error("Update and restart Navoke before running Hunyuan 0.6.0; the managed browser SDK is required.");
+      if (!sdk.browser?.acquireManagedPage || !sdk.lab) throw new Error("Update and restart Navoke before running Hunyuan 0.6.1. The managed browser SDK is required.");
       const views = referenceViews(input);
       for (const view of views) if (!fs.statSync(view.file).isFile()) throw new Error(`Reference is not a file: ${view.file}`);
       const integrated = input.profileName === "navoke-integrated";

@@ -1,6 +1,6 @@
 # Hunyuan Global Studio in Navoke
 
-`navoke.hunyuan@0.6.0` provides two workflows:
+`navoke.hunyuan@0.6.1` provides two workflows:
 
 - `navoke.hunyuan.global.image-to-model`: reference images to textured GLB.
 - `navoke.hunyuan.global.inspect`: visible sign-in, page inspection, calibration, and download recovery.
@@ -12,9 +12,7 @@
   "frontImage": "C:\\art\\front.png",
   "backImage": "C:\\art\\rear.png",
   "topImage": "C:\\art\\top.png",
-  "topology": "Quads",
-  "profileName": "default",
-  "headless": true
+  "topology": "Quads"
 }
 ```
 
@@ -31,17 +29,19 @@ GLB with embedded images.
 
 ## Integrated browser
 
-Use a regular Navoke tab to sign in at https://hy3d.tencent.ai. Select **Use the integrated browser** for generation or inspection. CLI callers use `"profileName":"navoke-integrated","headless":false`. One generation can use the shared account at a time. Another request while it is busy fails before submitting. Close inspection sessions through Workflow Lab.
+Use a regular Navoke tab to sign in at https://hy3d.tencent.ai. Current integrated-only builds supply the browser settings for generation and inspection. Omit `profileName` and `headless` from CLI inputs. One generation can use the shared account at a time. Another request while it is busy fails before submitting. Close inspection sessions through Workflow Lab.
 
 The dedicated generation tab is view-only until Navoke confirms a pause. Use **Pause and interact**, complete the requested action, then **Resume workflow**. Never click Generate during recovery. Verify the active model and account first. Check service history after cancellation or a lost tab. Remote jobs may continue. Resubmission starts over.
 
 ### Geometry continuation
 
-Only a failed 0.6.0 run with completed geometry and no attempted retopology can create a one-use recovery record under `.navoke/hunyuan-recovery`. An application crash or cancellation may leave no record. Older evidence cannot safely establish whether a continuation already ran.
+Starting with 0.6.0, only a failed run with completed geometry and no attempted retopology can create a one-use recovery record under `.navoke/hunyuan-recovery`. An application crash or cancellation may leave no record. Older evidence cannot safely establish whether a continuation already ran.
 
 For explicit CLI recovery use identical reference files in the same project and profile. Set `completedGeometry` to an object with the source UUID as `runId`, verified Studio thumbnail filename as `thumbnail`, the saved geometry checkpoint’s `modelText` and `referenceUrls`, and `"phase":"geometry","submission":"complete","completedPhases":["geometry"]`. The plugin checks the file hashes, checkpoint and Studio measurements. Manually reconcile the selected model and later work in Studio before resuming. The recovery record is consumed before downstream work. Do not delete or reuse records to force a retry.
 
 ## Standalone profiles and sign-in
+
+The following two sections apply only to older Navoke builds with standalone profile support.
 
 Navoke owns a full Chromium persistent context, using Playwright's `chromium` channel
 and `headless: true` by default.
