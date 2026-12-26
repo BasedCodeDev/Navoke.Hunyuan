@@ -24,7 +24,7 @@ Use absolute paths. Supply both required PNGs. Add `leftImage`, `rightImage` and
 }
 ```
 
-Use the default `Quads` unless triangles are requested. Both options run retopology. Navoke handles the integrated browser. Check the account and authority to upload these files and spend credits. Run one generation at a time on the shared account. The workflow generates geometry, retopologizes it and paints textures using the supplied views.
+Use the default `Quads` unless triangles are requested. Both options run retopology. Navoke handles the integrated browser. Check the account and authority to upload these files and spend credits. Navoke can run up to two model workflows in separate tabs. Respect account limits and monitor each run separately. The workflow generates geometry, retopologizes it and paints textures using the supplied views.
 
 Leave login and verification to the user. If a submission is interrupted, check run events and Studio history before any retry. Remote work can continue after cancellation. Do not click Generate during recovery.
 

@@ -76,23 +76,32 @@ async function main() {
       if (attempt >= 80) throw Error("Inspection timed out");
       await delay(400);
     }
-    const job = cli("run", "navoke.hunyuan.global.image-to-model", "--input", input, "--name", "Offline Studio regression");
-    const id = job.run?.id || job.runId;
-    for (let i = 0; i < 90; i++) {
-      const { run, artifacts } = cli("get", id).detail;
-      if (["queued", "running"].includes(run.status)) { await delay(1000); continue; }
-      assert.equal(run.status, "completed", run.error);
-      const file = artifacts.find(item => item.kind === "model");
-      assert.ok(file && fs.readFileSync(file.path).equals(fs.readFileSync(model)));
-      const log = artifacts.find(item => item.name === "workflow-lab-session.json");
-      const phases = JSON.parse(fs.readFileSync(log.path, "utf8")).actionLog
-        .filter(item => item.message === "Submitted generation").map(item => item.data.phase).reverse();
-      assert.deepEqual(phases, ["geometry", "retopology", "texture"]);
-      console.log("Offline workflow passed", file.path);
-      return;
-    }
-    cli("cancel", id);
-    throw Error("Offline Studio timed out");
+    const ids = Array.from({ length: 3 }, () => {
+      const job = cli("run", "navoke.hunyuan.global.image-to-model", "--input", input, "--name", "Offline Studio regression");
+      return job.run?.id || job.runId;
+    });
+    const active = ids.map(id => cli("get", id).detail.run);
+    assert.deepEqual(active.map(run => run.status), ["running", "running", "queued"]);
+    const files = new Set();
+    await Promise.all(ids.map(async id => {
+      for (let i = 0; i < 90; i++) {
+        const { run, artifacts } = cli("get", id).detail;
+        if (["queued", "running"].includes(run.status)) { await delay(1000); continue; }
+        assert.equal(run.status, "completed", run.error);
+        const file = artifacts.find(item => item.kind === "model");
+        assert.ok(file && fs.readFileSync(file.path).equals(fs.readFileSync(model)));
+        const log = artifacts.find(item => item.name === "workflow-lab-session.json");
+        const phases = JSON.parse(fs.readFileSync(log.path, "utf8")).actionLog
+          .filter(item => item.message === "Submitted generation").map(item => item.data.phase).reverse();
+        assert.deepEqual(phases, ["geometry", "retopology", "texture"]);
+        files.add(file.path);
+        return;
+      }
+      cli("cancel", id);
+      throw Error("Offline Studio timed out");
+    }));
+    assert.equal(files.size, ids.length);
+    console.log("Two parallel model workflows and one queued workflow passed");
   } finally {
     await app.close();
   }

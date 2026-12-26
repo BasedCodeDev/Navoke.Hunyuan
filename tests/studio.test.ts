@@ -21,7 +21,7 @@ function glb(mapped = true): Buffer {
   return buffer;
 }
 
-function harness(settings: { wrongSite?: boolean; stopAfterGeometry?: boolean; screenshotTimeout?: boolean; delayedSlot?: boolean; failStage?: number; login?: boolean; abortStage?: number; invalidDownload?: boolean; interruptedSubmit?: boolean; staleStage?: number; interruptedStage?: number; neverReadyStage?: number } = {}) {
+function harness(settings: { existingProgress?: boolean; wrongSite?: boolean; stopAfterGeometry?: boolean; screenshotTimeout?: boolean; delayedSlot?: boolean; failStage?: number; login?: boolean; abortStage?: number; invalidDownload?: boolean; interruptedSubmit?: boolean; staleStage?: number; interruptedStage?: number; neverReadyStage?: number } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hunyuan-studio-")); temporary.push(dir);
   const frontImage = path.join(dir, "front.png"); const backImage = path.join(dir, "back.png");
   fs.writeFileSync(frontImage, "png"); fs.writeFileSync(backImage, "png");
@@ -33,6 +33,7 @@ function harness(settings: { wrongSite?: boolean; stopAfterGeometry?: boolean; s
   const body = () => {
     if (login) return "Session expired. Sign in with Google";
     if (runningReads > 0) { runningReads--; return "Generating... 36% Assets Layer Property Generation Failed"; }
+    if (settings.existingProgress) return "Image to Geometry Running Nodes Geometry Generation 28%";
     if (settings.neverReadyStage === stage) return "Generating... 36%";
     if (settings.failStage === stage) return "Server is overloaded";
     return "Image to Geometry Model Face Count 50000 Vertex Count 3 Running Nodes Geometry Generation Download Assets Layer Property Generation Failed";
@@ -83,6 +84,7 @@ function harness(settings: { wrongSite?: boolean; stopAfterGeometry?: boolean; s
 describe("Studio evidence", () => {
   it("ignores sibling failures but rejects the active model's failure", () => {
     expect(modelFailure("Texture Painting 36% Assets Layer Property Generation Failed")).toBeNull();
+    expect(modelFailure("Running Nodes Geometry Generation Bad Request")).toMatch(/Bad Request/);
     expect(modelFailure("Server is overloaded Assets Layer Property")).toMatch(/overloaded/);
     expect(isModelReady("Vertex Count 3 Download Assets Layer Property 99% Generation Failed")).toBe(true);
     expect(isModelReady("Vertex Count 3 Generating 99%")).toBe(false);
@@ -197,6 +199,15 @@ describe("managed Studio pipeline", () => {
     await h.workflow.run(h.workflow.inputSchema.parse({ ...h.input, leftImage: h.input.frontImage, rightImage: h.input.frontImage, topImage: h.input.frontImage }), h.ctx);
     expect(h.actions.filter(a => a.kind === "attach-file")).toHaveLength(10);
     expect(h.artifacts.find(a => a.name === "prop.glb")?.metadata).toMatchObject({ leftImage: h.input.frontImage, topImage: h.input.frontImage });
+  });
+  it("does not accept an existing percentage as a new submission", async () => {
+    vi.useFakeTimers();
+    const h = harness({ existingProgress: true, staleStage: 1 });
+    const result = h.workflow.run(h.workflow.inputSchema.parse(h.input), h.ctx);
+    const rejected = expect(result).rejects.toThrow(/Timed out.*geometry start/);
+    await vi.runAllTimersAsync();
+    await rejected;
+    expect(h.actions.filter(action => action.selector === STUDIO_SELECTORS.generate)).toHaveLength(1);
   });
   it.each([{ staleStage: 2 }, { neverReadyStage: 2 }])("does not advance past unconfirmed retopology on %j", async settings => {
     vi.useFakeTimers();

@@ -46,7 +46,7 @@ function createWorkflows(sdk) {
             id: exports.HUNYUAN_GLOBAL_WORKFLOW_ID, title: "Hunyuan Global Studio Image to 3D Model",
             aliases: ["notmonsters.hunyuan-studio.image-to-model"],
             description: "Generate a textured GLB from front, rear and optional left, right and top references in Navoke or a separate browser.",
-            category: "hunyuan", version: "0.6.1", concurrency: 3, requiresBrowser: true,
+            category: "hunyuan", version: "0.6.2", concurrency: 2, requiresBrowser: true,
             targetUrl: exports.HUNYUAN_GLOBAL_TARGET_URL, outputKinds: ["model", "json"], uiCapabilities: ["browser.profile", "browser.integrated"],
             inputFields: [
                 ...["front", "back", "left", "right", "top"].map((view) => ({
@@ -63,7 +63,7 @@ function createWorkflows(sdk) {
         async run(input, ctx) {
             input = inputSchema.parse(input);
             if (!sdk.browser?.acquireManagedPage || !sdk.lab)
-                throw new Error("Update and restart Navoke before running Hunyuan 0.6.1. The managed browser SDK is required.");
+                throw new Error("Update and restart Navoke before running Hunyuan 0.6.2. The managed browser SDK is required.");
             const views = (0, studioHelpers_1.referenceViews)(input);
             for (const view of views)
                 if (!node_fs_1.default.statSync(view.file).isFile())
@@ -236,7 +236,10 @@ function createWorkflows(sdk) {
                 checkpoint.submission = "none";
                 await ctx.step(label, progress);
                 await capture(`before-${progress}`);
-                await text();
+                const beforeSubmit = (0, studioHelpers_1.currentModelText)(await text());
+                if (/Generating|Queuing/.test(beforeSubmit)) {
+                    throw new Error("Studio already shows a submission in progress. No new generation was submitted.");
+                }
                 checkpoint.url = browser.page.url().split(/[?#]/)[0];
                 checkpoint.submission = "submitting";
                 await persist();
@@ -250,6 +253,11 @@ function createWorkflows(sdk) {
                     const failure = (0, studioHelpers_1.modelFailure)(body);
                     if (failure)
                         throw new Error(`${label} reported: ${failure}`);
+                    // Studio can open on another job's live percentage. Require a new
+                    // submission indicator in that case, even if its percentage changes.
+                    if ((0, studioHelpers_1.isModelRunning)(beforeSubmit)) {
+                        return /Generating|Queuing/.test((0, studioHelpers_1.currentModelText)(body));
+                    }
                     return (0, studioHelpers_1.isModelRunning)(body);
                 }, `${label} start`, 60_000);
                 await capture(`running-${progress}`);
@@ -269,7 +277,7 @@ function createWorkflows(sdk) {
             try {
                 await ctx.step("Opening Hunyuan Studio", 1, { profileName: input.profileName, headless: input.headless });
                 browser = await sdk.browser.acquireManagedPage({
-                    backend: integrated ? "integrated" : "playwright", exclusiveIntegrated: true, maxDownloadBytes: MAX_MODEL_BYTES,
+                    backend: integrated ? "integrated" : "playwright", maxDownloadBytes: MAX_MODEL_BYTES,
                     paths: ctx.paths, workflowId: "navoke.hunyuan", profileName: input.profileName, headless: input.headless,
                     url: exports.HUNYUAN_GLOBAL_TARGET_URL, signal: ctx.signal, artifactDir: ctx.artifactDir, runId: ctx.runId,
                     isPaused: () => manualPaused || boundaryPaused, hasWork: () => startedWork,

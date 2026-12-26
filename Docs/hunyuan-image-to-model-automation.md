@@ -1,6 +1,6 @@
 # Hunyuan Global Studio in Navoke
 
-`navoke.hunyuan@0.6.1` provides two workflows:
+`navoke.hunyuan@0.6.2` provides two workflows:
 
 - `navoke.hunyuan.global.image-to-model`: reference images to textured GLB.
 - `navoke.hunyuan.global.inspect`: visible sign-in, page inspection, calibration, and download recovery.
@@ -29,7 +29,7 @@ GLB with embedded images.
 
 ## Integrated browser
 
-Use a regular Navoke tab to sign in at https://hy3d.tencent.ai. Current integrated-only builds supply the browser settings for generation and inspection. Omit `profileName` and `headless` from CLI inputs. One generation can use the shared account at a time. Another request while it is busy fails before submitting. Close inspection sessions through Workflow Lab.
+Use a regular Navoke tab to sign in at https://hy3d.tencent.ai. Current integrated-only builds supply the browser settings for generation and inspection. Omit `profileName` and `headless` from CLI inputs. Up to two generation runs use separate tabs with a shared sign-in. Additional runs queue in Navoke. Studio may impose its own account limits. Close inspection sessions through Workflow Lab.
 
 The dedicated generation tab is view-only until Navoke confirms a pause. Use **Pause and interact**, complete the requested action, then **Resume workflow**. Never click Generate during recovery. Verify the active model and account first. Check service history after cancellation or a lost tab. Remote jobs may continue. Resubmission starts over.
 
@@ -53,7 +53,7 @@ The user's normal Chrome session is not copied. Run the inspection workflow with
 `{"profileName":"default"}`, sign in visibly, then close that session in Workflow Lab
 before starting headless generation. The saved session is reused.
 
-Three generation runs share one account context and use separate pages. Each page
+Two generation runs share one account context and use separate pages. Each page
 captures its own download event, so simultaneous exports have no global download watcher.
 A mode change waits for the existing profile cohort to finish; an open standalone visible
 inspection session must be closed before a headless run can acquire that profile.
@@ -131,4 +131,4 @@ Run the offline integration from this plugin directory after building both workt
 node tests/integrated.cjs /path/to/Navoke model.glb front.png back.png
 ```
 
-The test installs the compiled plugin into a temporary Navoke profile and intercepts HTTPS in the integrated browser. It checks the three recorded submissions and compares the registered model with the fixture byte for byte. Set `NAVOKE_TEST_EXECUTABLE` to test a packaged desktop build. The isolated test project stays in `.tmp` for diagnosis.
+The test installs the compiled plugin into a temporary Navoke profile and intercepts HTTPS in the integrated browser. It checks two parallel runs and one queued run, verifying three submissions per run and comparing every model with the fixture byte for byte. Set `NAVOKE_TEST_EXECUTABLE` to test a packaged desktop build. The isolated test project stays in `.tmp` for diagnosis.

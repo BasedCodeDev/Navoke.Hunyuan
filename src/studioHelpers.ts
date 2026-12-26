@@ -10,7 +10,7 @@ export const currentModelText = (body: string): string => body.split(/\bAssets\s
 export const isModelRunning = (body: string): boolean => /Generating|Queuing|\d+%/.test(currentModelText(body));
 export function modelFailure(body: string): string | null {
   const current = currentModelText(body);
-  return /failed|exhausted|insufficient|server is overloaded/i.test(current) ? current : null;
+  return /failed|bad request|exhausted|insufficient|server is overloaded/i.test(current) ? current : null;
 }
 export function isModelReady(body: string): boolean {
   const current = currentModelText(body);

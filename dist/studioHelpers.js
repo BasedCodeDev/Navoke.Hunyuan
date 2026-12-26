@@ -23,7 +23,7 @@ const isModelRunning = (body) => /Generating|Queuing|\d+%/.test((0, exports.curr
 exports.isModelRunning = isModelRunning;
 function modelFailure(body) {
     const current = (0, exports.currentModelText)(body);
-    return /failed|exhausted|insufficient|server is overloaded/i.test(current) ? current : null;
+    return /failed|bad request|exhausted|insufficient|server is overloaded/i.test(current) ? current : null;
 }
 function isModelReady(body) {
     const current = (0, exports.currentModelText)(body);

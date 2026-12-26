@@ -17,8 +17,8 @@ document.querySelector('#add').onclick=()=>{cards.innerHTML='<div></div>';for (c
 }};
 document.querySelector('#submit').onclick=()=>{
  const key=location.pathname;
- if(localStorage[key]) { document.querySelector('#progress').innerText='Generation failed'; return; }
- localStorage[key]='submitted';
+ if(sessionStorage[key]) { document.querySelector('#progress').innerText='Generation failed'; return; }
+ sessionStorage[key]='submitted';
  document.querySelector('#progress').innerText='Generating';
  setTimeout(()=>document.querySelector('#progress').innerText='Vertex Count 7098',3000);
 };
